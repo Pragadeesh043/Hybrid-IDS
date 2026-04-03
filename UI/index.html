@@ -1,0 +1,436 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hybrid IDS | Elite Security Console</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/framer-motion@11.5.4/dist/framer-motion.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
+        
+        :root {
+            --blue: oklch(65% 0.25 250);
+            --red: oklch(65% 0.25 20);
+            --yellow: oklch(85% 0.2 85);
+            --green: oklch(75% 0.2 150);
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: #010101;
+            color: #fff;
+            overflow-x: hidden;
+            /* Ultra-smooth background with dithering noise to kill banding */
+            background-image: 
+                url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E"),
+                radial-gradient(circle at 50% -20%, #1a1a1a 0%, #010101 80%);
+            background-attachment: fixed;
+        }
+
+        /* ── Tinted Glassmorphism ── */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.015);
+            backdrop-filter: blur(40px) saturate(200%);
+            -webkit-backdrop-filter: blur(40px) saturate(200%);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-top: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 28px;
+            transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .glass-blue { background: rgba(0, 113, 227, 0.03); border-color: rgba(0, 113, 227, 0.12); }
+        .glass-red { background: rgba(255, 59, 48, 0.03); border-color: rgba(255, 59, 48, 0.18); }
+        .glass-yellow { background: rgba(255, 159, 10, 0.03); border-color: rgba(255, 159, 10, 0.18); }
+        .glass-green { background: rgba(52, 199, 89, 0.03); border-color: rgba(52, 199, 89, 0.18); }
+
+        .glass-panel:hover { transform: translateY(-4px); border-color: rgba(255, 255, 255, 0.2); }
+
+        /* ── Surgical Cursor Light ── */
+        #cursor-light {
+            width: 250px; height: 250px;
+            background: radial-gradient(circle, rgba(255, 255, 255, 0.06) 0%, transparent 75%);
+            mix-blend-mode: soft-light;
+            pointer-events: none; position: fixed; z-index: 9999;
+            transform: translate(-50%, -50%); will-change: transform;
+        }
+
+        /* ── Robust Toggle Switch ── */
+        .switch {
+            position: relative; display: inline-block;
+            width: 44px; height: 22px;
+        }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute; cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: rgba(255,255,255,0.1);
+            transition: .4s; border-radius: 22px;
+        }
+        .slider:before {
+            position: absolute; content: "";
+            height: 16px; width: 16px;
+            left: 3px; bottom: 3px;
+            background-color: white;
+            transition: .4s; border-radius: 50%;
+        }
+        input:checked + .slider { background-color: #0071e3; }
+        input:checked + .slider:before { transform: translateX(22px); }
+
+        .btn-sync { background: var(--blue); box-shadow: 0 8px 25px rgba(0, 113, 227, 0.3); transition: all 0.4s; }
+        .btn-sync:hover { filter: brightness(1.1); transform: scale(1.02); }
+
+        .severity-high { color: var(--red); background: rgba(255, 59, 48, 0.1); border: 1px solid rgba(255, 59, 48, 0.2); }
+        .severity-med { color: var(--yellow); background: rgba(255, 159, 10, 0.1); border: 1px solid rgba(255, 159, 10, 0.2); }
+        .severity-low { color: var(--green); background: rgba(52, 199, 89, 0.1); border: 1px solid rgba(52, 199, 89, 0.2); }
+
+        ::-webkit-scrollbar { width: 3px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    </style>
+</head>
+<body class="p-6 lg:p-12 min-h-screen">
+
+    <div id="cursor-light" class="opacity-0"></div>
+
+    <!-- Header -->
+    <nav class="flex justify-between items-center mb-10 glass-panel glass-blue p-6 px-10">
+        <div class="flex items-center space-x-6">
+            <div class="w-14 h-14 bg-white/5 rounded-2xl flex items-center justify-center border border-white/10 relative overflow-hidden group">
+                <i data-lucide="shield-check" class="text-blue-500 w-7 h-7 z-10 transition-transform group-hover:scale-110"></i>
+            </div>
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-white/90">Security Command</h1>
+                <p class="text-[9px] text-white/30 uppercase font-black tracking-widest">Hybrid Intelligence Platform</p>
+            </div>
+        </div>
+
+        <div class="flex items-center space-x-10">
+            <div class="flex items-center space-x-4 bg-white/5 p-2 px-5 rounded-full border border-white/5">
+                <span class="text-[9px] font-black uppercase text-white/20 tracking-widest">Live Feed</span>
+                <label class="switch">
+                    <input type="checkbox" id="live-toggle" onchange="toggleLive(this.checked)">
+                    <span class="slider"></span>
+                </label>
+            </div>
+
+            <div id="status" class="flex items-center space-x-3 text-[10px] font-bold text-green-400 bg-green-500/10 px-5 py-2.5 rounded-full border border-green-500/10">
+                <span id="status-dot" class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_#34c759]"></span>
+                <span id="status-text" class="uppercase tracking-widest text-[9px]">Tactical Link Online</span>
+            </div>
+            <button onclick="saveDB()" class="btn-sync text-white text-[10px] font-black uppercase tracking-widest px-8 py-3.5 rounded-full flex items-center">
+                <i data-lucide="database" class="w-4 h-4 mr-2"></i> Sync Cloud
+            </button>
+        </div>
+    </nav>
+
+    <div class="space-y-12">
+        <!-- KPI Row -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-8">
+            <div class="glass-panel glass-blue p-8">
+                <p class="text-[10px] font-black text-white/30 uppercase tracking-widest">Total Packets</p>
+                <h2 class="text-5xl font-bold mt-2 tabular-nums tracking-tighter" id="stat-total">0</h2>
+            </div>
+            <div class="glass-panel glass-red p-8 border-t-2">
+                <p class="text-[10px] font-black text-red-500/40 uppercase tracking-widest">Detected Attacks</p>
+                <h2 class="text-5xl font-bold mt-2 text-red-500 tabular-nums tracking-tighter" id="stat-high">0</h2>
+            </div>
+            <div class="glass-panel glass-yellow p-8 border-t-2">
+                <p class="text-[10px] font-black text-yellow-500/40 uppercase tracking-widest">Anomalies</p>
+                <h2 class="text-5xl font-bold mt-2 text-yellow-500 tabular-nums tracking-tighter" id="stat-med">0</h2>
+            </div>
+            <div class="glass-panel glass-green p-8 border-t-2">
+                <p class="text-[10px] font-black text-green-500/40 uppercase tracking-widest">Normal Traffic</p>
+                <h2 class="text-5xl font-bold mt-2 text-green-400 tabular-nums tracking-tighter" id="stat-low">0</h2>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-10">
+            <div class="lg:col-span-8 space-y-10">
+                <div class="glass-panel p-10 h-[540px]">
+                    <div class="flex justify-between items-center mb-10">
+                        <h3 class="text-xs font-black text-white/40 uppercase tracking-[0.2em]">Threat Velocity Map</h3>
+                        <div class="flex items-center text-[10px] text-blue-500 font-bold uppercase tracking-widest">
+                            <i data-lucide="zap" class="w-3.5 h-3.5 mr-2 animate-pulse"></i> Real-time Feed
+                        </div>
+                    </div>
+                    <div class="h-[380px]">
+                        <canvas id="trafficChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="glass-panel overflow-hidden">
+                    <div class="p-8 px-10 border-b border-white/5 flex justify-between items-center bg-white/[0.01]">
+                        <h3 class="text-xs font-black text-white/40 uppercase tracking-[0.2em]">Live Event Telemetry</h3>
+                        <button onclick="exportTrace()" class="btn-export text-white/40 text-[9px] font-black uppercase tracking-widest px-5 py-2 rounded-full flex items-center hover:text-white transition-all">
+                            <i data-lucide="download" class="w-3.5 h-3.5 mr-2"></i> Export Trace
+                        </button>
+                    </div>
+                    <div class="overflow-x-auto h-[480px]">
+                        <table class="w-full text-left text-[11px]">
+                            <thead>
+                                <tr class="text-white/20 uppercase text-[9px] font-black tracking-widest bg-white/[0.01]">
+                                    <th class="p-6 px-10">Timestamp</th>
+                                    <th class="p-6">IP Source</th>
+                                    <th class="p-6">AI Result</th>
+                                    <th class="p-6">Severity</th>
+                                </tr>
+                            </thead>
+                            <tbody id="log-body" class="divide-y divide-white/[0.02]"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-4 space-y-10">
+                <div class="glass-panel glass-blue p-10 border-t-2">
+                    <div class="flex items-center space-x-4 mb-8">
+                        <i data-lucide="cpu" class="text-blue-500 w-6 h-6"></i>
+                        <h3 class="text-xs font-black text-blue-400 uppercase tracking-widest">AI Command Center</h3>
+                    </div>
+                    <div id="ai-content" class="space-y-8">
+                        <div class="p-6 bg-white/[0.02] rounded-3xl border border-white/5 shadow-inner">
+                            <p class="text-[9px] text-white/30 font-black uppercase mb-3 tracking-widest">Security Insight</p>
+                            <p id="ai-insight" class="text-[13px] text-white/80 leading-relaxed italic">Awaiting threat signal...</p>
+                        </div>
+                        <div class="p-6 bg-slate-950/80 rounded-3xl border border-white/5 relative overflow-hidden">
+                            <p class="text-[9px] text-blue-500 font-black uppercase mb-3 flex justify-between items-center">
+                                Firewall Remediation 
+                                <span class="cursor-pointer hover:text-white transition-colors" onclick="copyCommand()"><i data-lucide="copy" class="w-3.5 h-3.5"></i></span>
+                            </p>
+                            <p id="ai-command" class="text-[11px] text-white/60 font-mono break-all opacity-50"># Command ready</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="glass-panel glass-red p-10 border-t-2">
+                    <div class="flex items-center space-x-4 mb-8">
+                        <i data-lucide="search" class="text-red-500 w-6 h-6"></i>
+                        <h3 class="text-xs font-black text-white/40 uppercase tracking-widest">Neural Forensics</h3>
+                    </div>
+                    <div id="alert-content" class="space-y-6">
+                        <p class="text-[11px] text-white/20 italic text-center py-10">Listening for signals...</p>
+                    </div>
+                </div>
+
+                <div class="glass-panel p-10">
+                    <div class="flex items-center space-x-4 mb-8">
+                        <i data-lucide="brain-circuit" class="text-white/60 w-6 h-6"></i>
+                        <h3 class="text-xs font-black text-white/40 uppercase tracking-widest">Attribution (SHAP)</h3>
+                    </div>
+                    <div id="shap-container" class="space-y-6">
+                        <p class="text-[11px] text-white/20 italic text-center py-10">Awaiting weights...</p>
+                    </div>
+                </div>
+
+                <div class="glass-panel glass-red p-10 border-t-2">
+                    <div class="flex items-center space-x-4 mb-8">
+                        <i data-lucide="flame" class="text-red-500 w-6 h-6 animate-pulse"></i>
+                        <h3 class="text-xs font-black text-red-400 uppercase tracking-widest">Repeated Offenders</h3>
+                    </div>
+                    <div id="offender-list" class="space-y-5 max-h-[350px] overflow-y-auto pr-2">
+                        <p class="text-[11px] text-white/20 italic text-center py-10">No recurring threat...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="glass-panel overflow-hidden">
+            <div class="p-10 border-b border-white/5 flex justify-between items-center bg-white/[0.01]">
+                <h3 class="text-xs font-black text-white/40 uppercase tracking-widest">Threat Intelligence Registry</h3>
+                <span class="text-[9px] text-red-500 font-black px-5 py-2 bg-red-500/5 rounded-full uppercase tracking-widest border border-red-500/10">Attacker Forensics</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-[11px]">
+                    <thead>
+                        <tr class="text-white/20 uppercase text-[9px] font-black tracking-widest bg-white/[0.01]">
+                            <th class="p-8 px-10">Source IP</th>
+                            <th class="p-8">Risk Level</th>
+                            <th class="p-8">Hits</th>
+                            <th class="p-8">Signatures</th>
+                            <th class="p-8">GEO / ISP Intelligence</th>
+                            <th class="p-8">Last Activity</th>
+                        </tr>
+                    </thead>
+                    <tbody id="intel-body" class="divide-y divide-white/[0.02]"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Performance -->
+    <div class="mt-16 glass-panel p-12 glass-green">
+        <div class="flex items-center space-x-6 mb-12">
+            <i data-lucide="gauge" class="text-green-500 w-7 h-7"></i>
+            <h3 class="text-xs font-black text-white/40 uppercase tracking-widest">Neural Engine Benchmark</h3>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-16 text-white/80">
+            <div class="grid grid-cols-1 gap-10">
+                <div class="p-8 bg-white/5 rounded-[32px] border border-white/5 text-center">
+                    <p class="text-[10px] text-white/20 uppercase font-black tracking-widest mb-2">Accuracy</p>
+                    <p class="text-4xl font-bold text-green-400">99.694%</p>
+                </div>
+                <div class="p-8 bg-white/5 rounded-[32px] border border-white/5 text-center">
+                    <p class="text-[10px] text-white/20 uppercase font-black tracking-widest mb-2">ROC-AUC</p>
+                    <p class="text-4xl font-bold text-blue-500">0.99995</p>
+                </div>
+                <div class="p-8 bg-white/5 rounded-[32px] border border-white/5 text-center">
+                    <p class="text-[10px] text-white/20 uppercase font-black tracking-widest mb-2">AUPRC</p>
+                    <p class="text-4xl font-bold text-purple-500">0.99979</p>
+                </div>
+            </div>
+            
+            <div class="lg:col-span-1">
+                <p class="text-[10px] text-white/30 uppercase font-black mb-6">Recall Matrix</p>
+                <div class="glass-panel p-8 mono text-[13px] leading-loose">
+                    <div class="flex justify-between border-b border-white/10 pb-4 mb-4 text-white/20 uppercase text-[9px] font-black tracking-widest">
+                        <span>Class</span><span>Prec</span><span>Rec</span><span>F1</span>
+                    </div>
+                    <div class="flex justify-between py-2"><span class="text-green-400 font-bold">Benign</span><span>1.00</span><span>1.00</span><span>1.00</span></div>
+                    <div class="flex justify-between py-2"><span class="text-red-400 font-bold">Malicious</span><span>0.99</span><span>1.00</span><span>0.99</span></div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-1">
+                <p class="text-[10px] text-white/30 uppercase font-black mb-6">Validation Matrix</p>
+                <div class="grid grid-cols-2 gap-4 text-center text-[12px] mono">
+                    <div class="bg-green-500/10 p-8 rounded-[36px] border border-green-500/10"><p class="text-white/20 text-[8px] uppercase mb-2">True Benign</p><p class="text-2xl font-bold text-green-400">452,933</p></div>
+                    <div class="bg-white/5 p-8 rounded-[36px] border border-white/5"><p class="text-white/20 text-[8px] uppercase mb-2">False Pos</p><p class="text-2xl font-bold text-white/40">1,687</p></div>
+                    <div class="bg-white/5 p-8 rounded-[36px] border border-white/5"><p class="text-white/20 text-[8px] uppercase mb-2">False Neg</p><p class="text-2xl font-bold text-white/40">46</p></div>
+                    <div class="bg-red-500/10 p-8 rounded-[36px] border border-red-500/10"><p class="text-white/20 text-[8px] uppercase mb-2">True Malic</p><p class="text-2xl font-bold text-red-400">111,483</p></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+        const socket = io();
+        let counts = { total: 0, High: 0, Medium: 0, Low: 0 };
+        let threats = {}; 
+
+        // ── Smooth Cursor Light ──
+        const light = document.getElementById('cursor-light');
+        let curX = 0, curY = 0, tarX = 0, tarY = 0;
+        window.addEventListener('mousemove', (e) => { tarX = e.clientX; tarY = e.clientY; light.classList.remove('opacity-0'); });
+        function tick() {
+            curX += (tarX - curX) * 0.15; curY += (tarY - curY) * 0.15;
+            light.style.transform = `translate3d(${curX}px, ${curY}px, 0) translate(-50%, -50%)`;
+            requestAnimationFrame(tick);
+        }
+        tick();
+
+        const ctx = document.getElementById('trafficChart').getContext('2d');
+        const trafficChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: [], datasets: [{ data: [], borderColor: '#0071e3', borderWidth: 4, pointRadius: 0, tension: 0.45, fill: true, backgroundColor: (c) => { const g = c.chart.ctx.createLinearGradient(0, 0, 0, 450); g.addColorStop(0, 'rgba(0, 113, 227, 0.1)'); g.addColorStop(1, 'rgba(0, 113, 227, 0)'); return g; } }] },
+            options: { responsive: true, maintainAspectRatio: false, scales: { x: { display: false }, y: { grid: { color: 'rgba(255,255,255,0.02)', drawBorder: false }, ticks: { color: 'rgba(255,255,255,0.2)', font: { size: 10 } } } }, plugins: { legend: { display: false } } }
+        });
+
+        socket.on('log_update', (data) => {
+            counts.total++; counts[data.severity]++;
+            document.getElementById('stat-total').innerText = counts.total.toLocaleString();
+            document.getElementById('stat-high').innerText = counts.High;
+            document.getElementById('stat-med').innerText = counts.Medium;
+            document.getElementById('stat-low').innerText = counts.Low;
+
+            trafficChart.data.labels.push(data.timestamp);
+            trafficChart.data.datasets[0].data.push(data.anomaly_score);
+            if (trafficChart.data.labels.length > 60) { trafficChart.data.labels.shift(); trafficChart.data.datasets[0].data.shift(); }
+            trafficChart.update('none');
+
+            const tbody = document.getElementById('log-body');
+            const row = document.createElement('tr');
+            row.className = 'border-b border-white/[0.02] hover:bg-white/[0.02] transition-colors';
+            const displayTime = data.timestamp.includes(' ') ? data.timestamp.split(' ')[1] : data.timestamp;
+            row.innerHTML = `<td class="p-5 px-8 text-white/30 tabular-nums">${displayTime}</td><td class="p-5 font-bold text-white/70 hover:text-blue-400 cursor-pointer">${data.src_ip}</td><td class="p-5 text-white/40">${data.prediction}</td><td class="p-5"><span class="px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest severity-${data.severity.toLowerCase()}">${data.severity}</span></td>`;
+            tbody.prepend(row);
+            if (tbody.children.length > 20) tbody.lastElementChild.remove();
+
+            if (data.severity !== 'Low') {
+                const ip = data.src_ip;
+                if (!threats[ip]) threats[ip] = { count: 0, types: new Set(), last: '', severity: data.severity, geo: data.geo };
+                threats[ip].count++; threats[ip].types.add(data.prediction); threats[ip].last = data.timestamp;
+                renderIntel();
+            }
+
+            if (data.severity === 'High' || data.severity === 'Medium') {
+                document.getElementById('alert-content').innerHTML = `
+                    <div class="space-y-4">
+                        <div class="p-5 rounded-3xl bg-white/[0.02] border border-white/5 shadow-inner">
+                            <p class="text-[9px] text-white/30 font-black uppercase mb-2">Detection Signal</p>
+                            <p class="text-xs text-white/90 leading-relaxed font-medium">${data.alert_message}</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-4">
+                            <div class="p-4 bg-white/[0.02] rounded-2xl border border-white/5"><p class="text-[8px] text-white/30 uppercase font-black mb-1">Conf</p><p class="text-lg font-bold text-blue-500">${(data.anomaly_score*100).toFixed(1)}%</p></div>
+                            <div class="p-4 bg-white/[0.02] rounded-2xl border border-white/5"><p class="text-[8px] text-white/30 uppercase font-black mb-1">Source</p><p class="text-lg font-bold text-white/80 truncate">${data.src_ip}</p></div>
+                        </div>
+                    </div>`;
+                
+                const shapCont = document.getElementById('shap-container');
+                if (data.shap_analysis && data.shap_analysis.length > 0) {
+                    shapCont.innerHTML = '';
+                    data.shap_analysis.forEach(item => {
+                        const pct = Math.min(Math.abs(item.value) * 100, 100);
+                        const div = document.createElement('div');
+                        div.innerHTML = `<div class="flex justify-between text-[9px] font-black text-white/30 uppercase tracking-widest mb-2"><span>${item.feature}</span><span class="text-blue-500">+${item.value.toFixed(2)}</span></div><div class="w-full bg-white/5 h-1.5 rounded-full overflow-hidden"><div class="bg-blue-500 h-full shadow-[0_0_10px_#0071e3]" style="width: ${pct}%"></div></div>`;
+                        shapCont.appendChild(div);
+                    });
+                }
+            }
+        });
+
+        socket.on('ai_insight', (data) => {
+            const ins = document.getElementById('ai-insight'), cmd = document.getElementById('ai-command');
+            ins.classList.remove('italic'); ins.innerText = data.insight; cmd.innerText = data.command;
+        });
+
+        function renderIntel() {
+            const body = document.getElementById('intel-body'), off = document.getElementById('offender-list');
+            body.innerHTML = ''; off.innerHTML = '';
+            Object.keys(threats).sort((a,b) => threats[b].count - threats[a].count).forEach(ip => {
+                const t = threats[ip], row = document.createElement('tr');
+                const geo = t.geo ? `${t.geo.country} • ${t.geo.isp}` : 'Internal Node';
+                row.className = "hover:bg-white/[0.02] border-b border-white/[0.02]";
+                row.innerHTML = `<td class="p-6 px-8 font-bold text-white/80">${ip}${t.count>=2?'<span class="ml-2 px-2 py-0.5 bg-red-500 text-[8px] rounded-sm font-black shadow-lg">HOT</span>':''}</td><td class="p-6"><span class="px-3 py-1 rounded-full text-[8px] font-black uppercase severity-${t.severity.toLowerCase()}">${t.severity}</span></td><td class="p-6 text-white/70 font-bold text-lg">${t.count}</td><td class="p-6 text-white/40 italic truncate max-w-[200px]">${Array.from(t.types).join(', ')}</td><td class="p-6 text-white/30 text-[10px] uppercase tracking-widest">${geo}</td><td class="p-6 text-white/20 tabular-nums">${t.last}</td>`;
+                body.appendChild(row);
+                if (t.count >= 2) {
+                    const div = document.createElement('div'); div.className = 'p-5 bg-red-500/[0.03] rounded-3xl border border-red-500/10';
+                    div.innerHTML = `<div class="flex justify-between items-center mb-2"><span class="text-xs font-bold text-white/80">${ip}</span><span class="px-2 py-0.5 rounded text-[8px] bg-red-500 text-white font-black">${t.count} HITS</span></div><p class="text-[10px] text-white/30 leading-relaxed">Persistent threat signature. Automated null-route recommended.</p>`;
+                    off.appendChild(div);
+                }
+            });
+        }
+
+        function toggleLive(active) { socket.emit('toggle_live', active); }
+
+        async function saveDB() {
+            try {
+                const res = await fetch('/save_to_db', { method: 'POST' });
+                if (res.status === 400) { alert('No new logs.'); return; }
+                const d = await res.json(); if (d.status === 'success') alert('Sync Successful ✓');
+            } catch { alert('API Error.'); }
+        }
+
+        function exportTrace() { window.location.href = '/export_logs'; }
+        function copyCommand() { const c = document.getElementById('ai-command').innerText; if (c.includes('#')) { alert('No command.'); return; } navigator.clipboard.writeText(c); alert('Copied to clipboard'); }
+        
+        socket.on('status_update', (d) => {
+            const st = document.getElementById('status-text'), sd = document.getElementById('status-dot'), s = document.getElementById('status');
+            st.innerText = d.msg;
+            if (d.mode === 'Live') {
+                sd.className = 'w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse shadow-[0_0_10px_#0071e3]';
+                s.className = 'flex items-center space-x-3 text-[10px] font-bold text-blue-400 bg-blue-500/10 px-5 py-2.5 rounded-full border border-blue-500/10';
+            } else {
+                sd.className = 'w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse shadow-[0_0_10px_#34c759]';
+                s.className = 'flex items-center space-x-3 text-[10px] font-bold text-green-400 bg-green-500/10 px-5 py-2.5 rounded-full border border-green-500/10';
+            }
+        });
+    </script>
+</body>
+</html>
